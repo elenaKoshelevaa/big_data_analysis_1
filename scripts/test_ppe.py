@@ -7,17 +7,27 @@ import cv2
 from src.capture.video_capture import VideoSource
 from src.monitoring.fps_meter import FPSMeter
 from src.inference.detector import Detector
+from src.utils.config import load_config
 
 
 def main():
+    config = load_config()
 
-    video_path = "C:/Users/ekose/PycharmProjects/big_data_analysis_1/data/workers.mp4"
+    video_path = config['camera']['source']
+    # video_path = 0
 
-    model_path = "models/ppe_best_two.pt"
+    model_path = config['models']['ppe_path']
+    confidence_threshold = config['models']['ppe_confidence']
 
-    source = VideoSource(source=video_path, reconnect_sec=2.0)
+
+    print(f"Используем видео: {video_path}")
+    print(f"Модель: {model_path}")
+    print(f"Порог уверенности: {confidence_threshold}")
+
+    source = VideoSource(source=video_path, reconnect_sec=config['camera']['reconnect_sec'])
     fps_meter = FPSMeter()
-    detector = Detector(model_path=model_path, confidence=0.5)
+    detector = Detector(model_path=model_path, confidence=confidence_threshold)
+    print(detector.model.names)
 
     window_name = "PPE Detection"
 
@@ -43,11 +53,10 @@ def main():
 
             for det in detections:
                 name_lower = det.class_name.lower()
-                if name_lower in ["person", "helmet", "vest", "hardhat", "safety vest"]:
 
-                    if name_lower == "person":
-                        color = (255, 0, 0)
-                    elif "helmet" in name_lower or "hardhat" in name_lower:
+                if name_lower in ["helmet", "vest"]:
+
+                    if "helmet" in name_lower:
                         color = (0, 255, 255)
                     else:
                         color = (0, 165, 255)

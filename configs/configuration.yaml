@@ -1,0 +1,41 @@
+camera:
+  id: "cam_01"
+  source: "C:/Users/ekose/PycharmProjects/big_data_analysis_1/data/city_fire.mp4"
+  reconnect_sec: 2.0
+
+models:
+  # Модель для поиска людей и транспорта (базовая COCO)
+  detector_path: "models/yolo11n.pt"
+  # модель для касок и жилетов
+  ppe_path: "models/ppe_last_yolo8.pt"
+  fire_path: "models/fire_best_last.pt"
+
+  # Пороги уверенности (confidence threshold)
+  person_confidence: 0.5
+  vehicle_confidence: 0.5
+  ppe_confidence: 0.5
+  fire_confidence: 0.4
+
+# Настройки контролируемых зон (ROI)
+zones:
+  restricted_zone_1:
+    # Полигон задается в нормированных координатах (от 0.0 до 1.0)
+    # Формат: [x, y]
+    polygon: [
+      [0.2, 0.5],
+      [0.8, 0.5],
+      [0.8, 0.9],
+      [0.2, 0.9]
+    ]
+
+# Настройки логики событий
+events:
+  # Сколько кадров из последних M должно быть детекций, чтобы создать событие (N из M)
+  temporal_n: 3
+  temporal_m: 5
+  cooldown_sec: 10
+
+# Настройки API
+api:
+  host: "0.0.0.0"
+  port: 8000

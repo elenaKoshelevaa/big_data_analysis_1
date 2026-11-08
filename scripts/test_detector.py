@@ -7,17 +7,23 @@ import cv2
 from src.capture.video_capture import VideoSource
 from src.monitoring.fps_meter import FPSMeter
 from src.inference.detector import Detector
+from src.utils.config import load_config
 
 
 def main():
-    # video_path = 0
-    video_path = "C:/Users/ekose/PycharmProjects/big_data_analysis_1/data/car.mp4"
+    config = load_config()
 
-    model_path = "models/yolo11n.pt"
+    video_path = config['camera']['source']
+    reconnect_sec = config['camera']['reconnect_sec']
 
-    source = VideoSource(source=video_path, reconnect_sec=2.0)
+    model_path = config['models']['detector_path']
+    confidence_threshold = config['models']['person_confidence']
+
+    source = VideoSource(source=video_path, reconnect_sec=reconnect_sec)
     fps_meter = FPSMeter()
-    detector = Detector(model_path=model_path, confidence=0.5)
+    detector = Detector(model_path=model_path, confidence=confidence_threshold)
+    print(detector.model.names)
+
 
     window_name = "YOLO Detection"
 
@@ -25,6 +31,9 @@ def main():
         source.open()
         cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(window_name, 800, 450)
+
+        print(f"Модель: {model_path}")
+        print(f"Порог уверенности: {confidence_threshold}")
 
         while True:
             frame = source.read()
@@ -41,16 +50,16 @@ def main():
 
             detections = detector.predict(frame)
 
-            # отрисовка
+            # Отрисовка всех найденных объектов
             for det in detections:
-                # прямоугольник вокруг объекта
+                # Прямоугольник вокруг объекта
                 cv2.rectangle(frame, (det.x1, det.y1), (det.x2, det.y2), (0, 255, 0), 2)
 
-                # класс и уверенность
                 label = f"{det.class_name} {det.confidence:.2f}"
                 cv2.putText(frame, label, (det.x1, det.y1 - 10),
                             cv2.FONT_HERSHEY_DUPLEX, 0.5, (0, 255, 0), 2)
 
+            # Отрисовка FPS
             text = f"FPS: {fps:.1f}"
             cv2.putText(frame, text, (20, 40), cv2.FONT_HERSHEY_DUPLEX, 1, (0, 0, 0), 3)
             cv2.putText(frame, text, (20, 40), cv2.FONT_HERSHEY_DUPLEX, 1, (0, 255, 0), 2)
