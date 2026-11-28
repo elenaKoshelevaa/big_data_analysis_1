@@ -13,6 +13,7 @@ TEXT, MUTED = (240, 236, 232), (165, 158, 152)
 GREEN, RED, ORANGE = (110, 200, 90), (85, 85, 240), (50, 165, 250)
 BLUE, YELLOW, GRAY = (240, 170, 70), (60, 225, 250), (120, 116, 114)
 SMOKE = (215, 150, 190)                 # фиолетово-серый для рамки дыма
+SPILL = (190, 170, 40)                  # бирюзовый для пятна разлива
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 EVENT_STYLE = {
@@ -125,6 +126,26 @@ def draw_hazards(frame, shown):
         cv2.rectangle(frame, (d.x1, y - th - 8), (d.x1 + tw + 8, y), color, -1)
         _text(frame, label, d.x1 + 4, y - 4, 0.5, (255, 255, 255))
 
+def draw_spills(frame, shown):
+    """Пятно разлива: заливка по контуру маски (или рамка, если модель без сегментации).
+    Отфильтрованные детекции серые с причиной."""
+    overlay = frame.copy()
+    for d, _, verdict in shown:
+        if verdict == "ok" and d.mask:
+            cv2.fillPoly(overlay, [np.array(d.mask, np.int32)], SPILL)
+    cv2.addWeighted(overlay, 0.35, frame, 0.65, 0, frame)
+    for d, _, verdict in shown:
+        ok = verdict == "ok"
+        color, label = (SPILL, f"SPILL {d.confidence:.2f}") if ok else (GRAY, f"spill ({verdict})")
+        if d.mask:
+            cv2.polylines(frame, [np.array(d.mask, np.int32)], True, color, 3 if ok else 1, cv2.LINE_AA)
+        else:
+            cv2.rectangle(frame, (d.x1, d.y1), (d.x2, d.y2), color, 3 if ok else 1, cv2.LINE_AA)
+        (tw, th), _ = cv2.getTextSize(label, FONT, 0.5, 1)
+        y = d.y2 + th + 8 if d.y1 < th + 10 else d.y1
+        cv2.rectangle(frame, (d.x1, y - th - 8), (d.x1 + tw + 8, y), color, -1)
+        _text(frame, label, d.x1 + 4, y - 4, 0.5, (255, 255, 255))
+
 
 class Dashboard:
     def __init__(self, camera_id: str, height: int = 600, panel_width: int = 360):
@@ -146,31 +167,40 @@ class Dashboard:
         self.total += 1
         self._flash_until, self._flash_color = time.time() + 1.5, color
 
-    def render(self, frame, stats: dict, ppe_status: dict, paused: bool = False, hazards: dict | None = None):
+    def render(self, frame, stats: dict, ppe_status: dict, paused: bool = False,
+               hazards: dict | None = None, camera_lost_sec: float | None = None):
+        """camera_lost_sec: None, если камера работает, иначе сколько секунд нет сигнала."""
         h = self.height
         hazards = hazards or {}
         w = int(frame.shape[1] * h / frame.shape[0])
         video = cv2.resize(frame, (w, h), interpolation=cv2.INTER_CUBIC)
-        if any(st.confirmed for st in hazards.values()) and int(time.time() * 2) % 2 == 0:
+        if camera_lost_sec is not None:  # нет сигнала камеры
+            video = (video * 0.3).astype(np.uint8)
+            _text(video, "NO SIGNAL", w // 2 - 150, h // 2 - 10, 1.6, RED, 3)
+            _text(video, f"reconnecting... {camera_lost_sec:.0f} s", w // 2 - 130, h // 2 + 34, 0.8, TEXT, 1)
+        elif any(st.confirmed for st in hazards.values()) and int(time.time() * 2) % 2 == 0:
             cv2.rectangle(video, (0, 0), (w - 1, h - 1), RED, 10)  # мигающая рамка: опасность
         elif time.time() < self._flash_until:  # цветная рамка при новом событии
             cv2.rectangle(video, (0, 0), (w - 1, h - 1), self._flash_color, 6)
-        panel = self._panel(stats, ppe_status, paused, hazards)
+        panel = self._panel(stats, ppe_status, paused, hazards, camera_lost_sec is not None)
         return np.hstack([video, panel])
 
-    def _panel(self, stats, ppe_status, paused, hazards):
+    def _panel(self, stats, ppe_status, paused, hazards, camera_lost=False):
         pw, h = self.pw, self.height
         p = np.full((h, pw, 3), BG, np.uint8)
 
         _text(p, "INDUSTRIAL VISION", 18, 34, 0.8, TEXT, 2)
         _text(p, f"CAMERA {self.camera_id}", 18, 57, 0.52, MUTED)
-        dot, label = (YELLOW, "PAUSED") if paused else (GREEN, "LIVE")
-        cv2.circle(p, (pw - 92, 28), 6, dot, -1, cv2.LINE_AA)
-        _text(p, label, pw - 80, 34, 0.6, dot, 2)
+        if camera_lost:
+            dot, label = RED, "NO SIGNAL"
+        else:
+            dot, label = (YELLOW, "PAUSED") if paused else (GREEN, "LIVE")
+        cv2.circle(p, (pw - 118, 51), 6, dot, -1, cv2.LINE_AA)
+        _text(p, label, pw - 106, 57, 0.6, dot, 2)
         cv2.line(p, (14, 70), (pw - 14, 70), LINE, 1)
 
         fps = stats.get("fps", 0.0)
-        cards = [("FPS", f"{fps:.1f}", GREEN if fps >= 10 else ORANGE),
+        cards = [("FPS", f"{fps:.1f}", GREEN if fps >= 10 else ORANGE),  # цель методички: от 10 FPS
                  ("PEOPLE", str(stats.get("people", 0)), TEXT),
                  ("VEHICLES", str(stats.get("vehicles", 0)), TEXT),
                  ("IN ZONE", str(stats.get("in_zone", 0)), RED if stats.get("in_zone", 0) else TEXT),
@@ -184,17 +214,18 @@ class Dashboard:
             _text(p, value, x + 12, y + 43, 0.9, color, 2)
         y = y0 + 3 * (ch + gap) + 4
 
-        for k, (kind, title) in enumerate((("smoke", "SMOKE"), ("fire", "FIRE"))):  # дым и огонь
+        bw = (pw - 28 - 16) // 3  # дым, огонь, разлив
+        for k, (kind, title) in enumerate((("smoke", "SMOKE"), ("fire", "FIRE"), ("spill", "SPILL"))):
             st = hazards.get(kind)
             if st is not None and st.confirmed:
-                color, text = RED, f"{title} DETECTED"
+                color, text = RED, f"{title} !!"
             elif st is not None and st.present:
                 color, text = ORANGE, f"{title} ?"
             else:
-                color, text = GREEN, f"NO {title}"
-            x = 14 + k * (cw + 14)
-            _rounded(p, x, y, x + cw, y + 30, color, 7)
-            _text(p, text, x + 12, y + 21, 0.55, (255, 255, 255), 1)
+                color, text = GREEN, f"{title} ok"
+            x = 14 + k * (bw + 8)
+            _rounded(p, x, y, x + bw, y + 30, color, 7)
+            _text(p, text, x + 10, y + 21, 0.5, (255, 255, 255), 1)
         y += 42
 
         _text(p, "PPE CHECK", 18, y + 14, 0.55, MUTED, 1)
@@ -235,5 +266,5 @@ class Dashboard:
                 _text(p, f"#{tid}", pw - 64, y + 15, 0.62, color, 2)
             y += 44
 
-        _text(p, "Q quit   SPACE pause   S screenshot", 18, h - 12, 0.46, MUTED)
+        _text(p, "Q quit  SPACE pause  S shot  X cut camera", 18, h - 12, 0.44, MUTED)
         return p

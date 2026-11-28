@@ -1,6 +1,6 @@
 camera:
   id: "cam_01"
-  source: "data/welding.mp4"
+  source: "data/oil_puddle.mp4"
   # source: 0
   reconnect_sec: 2.0
   max_width: 800
@@ -17,6 +17,9 @@ models:
     fire_smoke:
       path: "models/fire_best_last.pt"
       conf: 0.4
+    spill:
+      path: "models/spill_best.pt"
+      conf: 0.4
 
   person_confidence: 0.5
   vehicle_confidence: 0.5
@@ -27,10 +30,10 @@ models:
 zones:
   restricted_zone_1:
     polygon: [
-      [ 0.57, 0.06 ],
-      [ 0.58, 0.88 ],
-      [ 0.86, 0.90 ],
-      [ 0.85, 0.07 ]
+      [ 0.02, 0.03 ],
+      [ 0.02, 0.96 ],
+      [ 0.98, 0.96 ],
+      [ 0.98, 0.02 ]
 
     ]
 
@@ -44,6 +47,7 @@ events:
 # Хранение событий (event.json + snapshot.jpg)
 storage:
   root: "events"
+  retention_days: 30           # папки событий старше 30 дней удаляются при запуске
 
 # Настройки API
 api:
@@ -87,3 +91,19 @@ hazard:
     temporal_n: 3              # огонь: 3 из 5
     temporal_m: 5
     color_ratio: 0.08          # доля «цвета пламени» в рамке; 0 отключает проверку цвета
+
+# Разлив
+spill:
+  enabled: true                # false, пока модели разлива нет
+  classes: ["oil"]
+  confidence: 0.4
+  min_area_ratio: 0.01         # пятно меньше 1 % кадра игнорируется
+  temporal_n: 4                # пятно в 4 проверках из последних 6 ...
+  temporal_m: 6
+  iou_min: 0.3                 # ... и оно должно оставаться на месте (рамки пересекаются)
+  infer_every: 6
+
+# Мониторинг системы (этап 8)
+monitoring:
+  interval_sec: 10             # как часто писать CPU/RAM/диск в журнал system_monitoring.log
+  status_file: "status.json"   # состояние для API (обновляется раз в секунду)

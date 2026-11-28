@@ -10,4 +10,5 @@ class Detection:
     y1: int
     x2: int
     y2: int
-    track_id: int | None = None   # заполняется только трекером 
+    track_id: int | None = None                     # заполняется только трекером
+    mask: list[tuple[int, int]] | None = None       # контур пятна для сегментации
