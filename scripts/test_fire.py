@@ -16,8 +16,8 @@ def main():
     video_path = config['camera']['source']
     # video_path = 0
 
-    model_path = config['models']['fire_path']
-    confidence_threshold = config['models']['fire_confidence']
+    model_path = config['models']['active_models']['fire_smoke']['path']
+    confidence_threshold = config['models']['active_models']['fire_smoke']['conf']
 
     print(f"Используем видео: {video_path}")
     print(f"Модель: {model_path}")

@@ -1,16 +1,23 @@
 camera:
   id: "cam_01"
-  source: "C:/Users/ekose/PycharmProjects/big_data_analysis_1/data/city_fire.mp4"
+  source: "data/street.mp4"
+  # source: 0
   reconnect_sec: 2.0
+  max_width: 800
 
 models:
-  # Модель для поиска людей и транспорта (базовая COCO)
-  detector_path: "models/yolo11n.pt"
-  # модель для касок и жилетов
-  ppe_path: "models/ppe_last_yolo8.pt"
-  fire_path: "models/fire_best_last.pt"
+  active_models:
+    people_vehicles:
+      path: "models/yolo11n.pt"
+      conf: 0.4
+      classes: [0, 2, 5, 7]
+    ppe:
+      path: "models/ppe_last_yolo8.pt"
+      conf: 0.5
+    fire_smoke:
+      path: "models/fire_best_last.pt"
+      conf: 0.4
 
-  # Пороги уверенности (confidence threshold)
   person_confidence: 0.5
   vehicle_confidence: 0.5
   ppe_confidence: 0.5
@@ -19,13 +26,12 @@ models:
 # Настройки контролируемых зон (ROI)
 zones:
   restricted_zone_1:
-    # Полигон задается в нормированных координатах (от 0.0 до 1.0)
-    # Формат: [x, y]
     polygon: [
-      [0.2, 0.5],
-      [0.8, 0.5],
-      [0.8, 0.9],
-      [0.2, 0.9]
+      [ 0.54, 0.07 ],
+      [ 0.55, 0.86 ],
+      [ 0.96, 0.88 ],
+      [ 0.94, 0.07 ]
+
     ]
 
 # Настройки логики событий
@@ -33,7 +39,11 @@ events:
   # Сколько кадров из последних M должно быть детекций, чтобы создать событие (N из M)
   temporal_n: 3
   temporal_m: 5
-  cooldown_sec: 10
+  cooldown_sec: 10        # не повторять одно и то же событие для объекта чаще, чем раз в 10 с
+
+# Хранение событий (event.json + snapshot.jpg)
+storage:
+  root: "events"
 
 # Настройки API
 api:

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+
 @dataclass
 class Detection:
     class_id: int
@@ -9,3 +10,4 @@ class Detection:
     y1: int
     x2: int
     y2: int
+    track_id: int | None = None   # заполняется только трекером 

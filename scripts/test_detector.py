@@ -16,8 +16,8 @@ def main():
     video_path = config['camera']['source']
     reconnect_sec = config['camera']['reconnect_sec']
 
-    model_path = config['models']['detector_path']
-    confidence_threshold = config['models']['person_confidence']
+    model_path = config['models']['active_models']['people_vehicles']['path']
+    confidence_threshold = config['models']['active_models']['people_vehicles']['conf']
 
     source = VideoSource(source=video_path, reconnect_sec=reconnect_sec)
     fps_meter = FPSMeter()
