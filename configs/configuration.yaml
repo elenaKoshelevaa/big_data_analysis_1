@@ -1,6 +1,6 @@
 camera:
   id: "cam_01"
-  source: "data/street.mp4"
+  source: "data/workers.mp4"
   # source: 0
   reconnect_sec: 2.0
   max_width: 800
@@ -49,3 +49,25 @@ storage:
 api:
   host: "0.0.0.0"
   port: 8000
+
+tracking:
+  tracker_config: "configs/botsort_custom.yaml"
+  stabilizer:                  # возвращает старый ID, если объект пропал и снова появился
+    enabled: true
+    max_gap_frames: 150        # сколько кадров помним пропавший объект (~5-10 с)
+    similarity_threshold: 0.6  # похожесть цвета одежды, если объект появился рядом
+    strict_similarity: 0.85    # похожесть цвета, если объект появился в другом месте
+
+# Контроль СИЗ
+ppe:
+  helmet_classes: ["helmet"]
+  vest_classes: ["vest"]
+  min_person_height: 120
+  temporal_n: 5
+  temporal_m: 8
+  infer_every: 1
+
+# Интерфейс
+ui:
+  height: 600
+  panel_width: 360

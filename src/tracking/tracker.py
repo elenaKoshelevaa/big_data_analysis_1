@@ -1,4 +1,5 @@
 import logging
+import os
 
 from ultralytics import YOLO
 
@@ -8,14 +9,21 @@ logger = logging.getLogger(__name__)
 
 
 class Tracker:
+    """Детектор + трекер ultralytics (ByteTrack или BoT-SORT). Наружу отдаёт собственный
+    формат Detection с track_id, поэтому остальной код не зависит от ultralytics."""
+
     def __init__(self, model_path: str, confidence: float = 0.5,
                  classes: list[int] | None = None, tracker_cfg: str = "bytetrack.yaml"):
         self.confidence = confidence
         self.classes = classes
+        # свой yaml-файл (например configs/botsort_custom.yaml) должен существовать
+        if os.path.dirname(tracker_cfg) and not os.path.exists(tracker_cfg):
+            logger.warning("Tracker config %s not found, using bytetrack.yaml", tracker_cfg)
+            tracker_cfg = "bytetrack.yaml"
         self.tracker_cfg = tracker_cfg
         try:
             self.model = YOLO(model_path)
-            logger.info("Tracker model loaded: %s", model_path)
+            logger.info("Tracker model loaded: %s (tracker: %s)", model_path, tracker_cfg)
         except Exception as e:
             logger.error("Cannot load tracker model %s: %s", model_path, e)
             raise
