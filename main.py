@@ -7,6 +7,7 @@ import cv2
 
 os.chdir(Path(__file__).resolve().parent)
 
+from src.analytics.fire_monitor import HazardMonitor
 from src.analytics.ppe_monitor import PersonPpe, PpeMonitor
 from src.analytics.zone_monitor import VEHICLES, ZoneMonitor
 from src.capture.video_capture import VideoSource
@@ -16,12 +17,14 @@ from src.logging.setup import setup_logging
 from src.monitoring.fps_meter import FPSMeter
 from src.tracking.id_stabilizer import IdStabilizer
 from src.tracking.tracker import Tracker
-from src.ui.dashboard import Dashboard, draw_scene, enable_dpi_awareness, fit_height
+from src.ui.dashboard import (Dashboard, draw_hazards, draw_scene,
+                              enable_dpi_awareness, fit_height)
 from src.utils.config import load_config
 from src.zones.geometry import bottom_center
 
 logger = logging.getLogger("src.main")
 WINDOW = "Industrial Vision"
+HAZARD_EVENTS = ("smoke_detected", "fire_detected")
 
 
 def shrink(frame, max_width: int):
@@ -36,9 +39,10 @@ def main():
     setup_logging()
     cfg = load_config()
     cam, mdl, evc = cfg["camera"], cfg["models"], cfg["events"]
-    trk, ppe_cfg, ui = cfg.get("tracking", {}), cfg["ppe"], cfg.get("ui", {})
+    trk, ppe_cfg, hz_cfg, ui = cfg.get("tracking", {}), cfg["ppe"], cfg["hazard"], cfg.get("ui", {})
     stab_cfg = trk.get("stabilizer", {})
-    pv, ppe_model = mdl["active_models"]["people_vehicles"], mdl["active_models"]["ppe"]
+    pv = mdl["active_models"]["people_vehicles"]
+    ppe_model, fire_model = mdl["active_models"]["ppe"], mdl["active_models"]["fire_smoke"]
     polygon = cfg["zones"]["restricted_zone_1"]["polygon"]
 
     source = VideoSource(cam["source"], cam["reconnect_sec"])
@@ -52,6 +56,8 @@ def main():
     ppe_detector = Detector(ppe_model["path"], ppe_model["conf"])
     ppe_monitor = PpeMonitor(ppe_cfg["helmet_classes"], ppe_cfg["vest_classes"],
                              ppe_cfg["min_person_height"], ppe_cfg["temporal_n"], ppe_cfg["temporal_m"])
+    fire_detector = Detector(fire_model["path"], fire_model["conf"])
+    hazard_monitor = HazardMonitor.from_config(hz_cfg)
     zone_monitor = ZoneMonitor(polygon, mdl["person_confidence"], mdl["vehicle_confidence"],
                                evc["temporal_n"], evc["temporal_m"])
     engine = EventEngine(cam["id"], cfg["storage"]["root"], evc["cooldown_sec"])
@@ -60,10 +66,12 @@ def main():
 
     helmet_classes = {c.lower() for c in ppe_cfg["helmet_classes"]}
     vest_classes = {c.lower() for c in ppe_cfg["vest_classes"]}
-    infer_every = max(1, ppe_cfg.get("infer_every", 2))
+    ppe_every = max(1, ppe_cfg.get("infer_every", 2))
+    hz_every = max(1, hz_cfg.get("infer_every", 4))
     max_width = cam.get("max_width", 800)
 
     ppe_dets, ppe_status = [], {}
+    hazard_states, hazard_shown = {}, []
     frame_idx, paused, last = 0, False, None
     view, fitted = None, False
 
@@ -76,7 +84,7 @@ def main():
             if not paused:
                 frame = shrink(source.read(), max_width)
                 h, w = frame.shape[:2]
-                if not fitted:
+                if not fitted:                       # подбираем размер окна под экран
                     dashboard.height = fit_height(ui.get("height", 600), w, h, dashboard.pw)
                     fitted = True
 
@@ -88,10 +96,10 @@ def main():
                 # зона ROI
                 zone, rows, triggers = zone_monitor.update(detections, w, h)
 
-                # СИЗ: каски/жилеты ищем не на каждом кадре (экономим FPS)
+                # СИЗ: каски/жилеты
                 persons = [d for d in detections if d.class_name == "person" and d.track_id is not None
                            and d.confidence >= mdl["person_confidence"]]
-                if frame_idx % infer_every == 0:
+                if frame_idx % ppe_every == 0:
                     ppe_dets = ppe_detector.predict(frame)
                     ppe_status, ppe_triggers = ppe_monitor.update(persons, ppe_dets)
                     triggers += ppe_triggers
@@ -100,13 +108,23 @@ def main():
                 for tid in ids_now:
                     ppe_status.setdefault(tid, PersonPpe())
 
+                # дым и огонь
+                if frame_idx % hz_every == hz_every - 1:
+                    hazard_states, hz_triggers, hazard_shown = hazard_monitor.update(
+                        fire_detector.predict(frame), frame)
+                    triggers += hz_triggers
+
                 # рисуем (до сохранения snapshot, чтобы он был с рамками)
                 draw_scene(frame, zone, rows, ppe_status, ppe_dets, helmet_classes, vest_classes)
+                draw_hazards(frame, hazard_shown)
 
                 # Event Engine
                 for trig in triggers:
                     det = trig.detection
-                    cx, cy = bottom_center(det)
+                    if trig.event_type in HAZARD_EVENTS:           # у дыма и огня точка: центр рамки
+                        cx, cy = (det.x1 + det.x2) // 2, (det.y1 + det.y2) // 2
+                    else:
+                        cx, cy = bottom_center(det)
                     event = engine.emit(trig.event_type, det.confidence, det.track_id,
                                         {"x": round(cx / w, 3), "y": round(cy / h, 3)}, frame)
                     if event:
@@ -122,7 +140,7 @@ def main():
                 frame_idx += 1
 
             if last is not None:
-                view = dashboard.render(last[0], last[1], ppe_status, paused)
+                view = dashboard.render(last[0], last[1], ppe_status, paused, hazard_states)
                 cv2.imshow(WINDOW, view)
 
             key = cv2.waitKey(30 if paused else 1) & 0xFF
